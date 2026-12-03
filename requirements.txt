@@ -9,8 +9,6 @@ qdrant-client
 langchain-huggingface
 sentence-transformers
 
-mistralai
-
 pymupdf
 
 langchain-text-splitters
@@ -30,7 +28,6 @@ loguru
 
 gradio
 
-langgraph
 langchain-groq
 langchain-qdrant
 langchain-community
@@ -67,7 +64,6 @@ python-jose==3.5.0
 python-multipart==0.0.21
 rsa==4.9.1
 six==1.17.0
-SQLAlchemy==2.0.45
 starlette==0.50.0
 typing-inspection==0.4.2
 typing_extensions==4.15.0

@@ -1,0 +1,133 @@
+name: Build and deploy to EC2
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ec2-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-test-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build application image
+        run: docker build --pull --target production --tag "capstone:${GITHUB_SHA}" .
+
+      - name: Build test image
+        run: docker build --pull --target test --tag "capstone-test:${GITHUB_SHA}" .
+
+      - name: Run authentication tests
+        run: >-
+          docker run --rm
+          -e MONGODB_URI=mongodb://127.0.0.1:27017
+          -e SECRET_KEY=ci-test-secret
+          "capstone-test:${GITHUB_SHA}"
+          python -m pytest test_auth.py -q
+
+      - name: Package image for EC2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save "capstone:${GITHUB_SHA}" | gzip -1 > capstone-image.tar.gz
+
+      - name: Configure SSH
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST_KEY_SHA256: ${{ vars.EC2_HOST_KEY_SHA256 }}
+        run: |
+          test -n "$EC2_HOST"
+          test -n "$EC2_SSH_KEY"
+          test -n "$EC2_HOST_KEY_SHA256"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$EC2_SSH_KEY" > "$HOME/.ssh/ec2_deploy_key"
+          chmod 600 "$HOME/.ssh/ec2_deploy_key"
+          ssh-keygen -y -f "$HOME/.ssh/ec2_deploy_key" > /dev/null
+          ssh-keyscan -T 10 -t ed25519 "$EC2_HOST" 2>/dev/null > "$HOME/.ssh/known_hosts"
+          test -s "$HOME/.ssh/known_hosts"
+          awk '$1 !~ /^#/ { print $2, $3; exit }' "$HOME/.ssh/known_hosts" \
+            > "$HOME/.ssh/ec2_host_key.pub"
+          fingerprint=$(ssh-keygen -lf "$HOME/.ssh/ec2_host_key.pub" -E sha256 | awk '{print $2}')
+          test "$fingerprint" = "$EC2_HOST_KEY_SHA256"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Prepare EC2 deployment directory
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          test -n "$EC2_USER"
+          ssh -i "$HOME/.ssh/ec2_deploy_key" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "$EC2_USER@$EC2_HOST" \
+            'mkdir -p /opt/capstone'
+
+      - name: Copy image and Compose files to EC2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          scp -i "$HOME/.ssh/ec2_deploy_key" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            capstone-image.tar.gz docker-compose.yml Dockerfile requirements-docker.txt \
+            "$EC2_USER@$EC2_HOST:/opt/capstone/"
+
+      - name: Deploy on EC2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh -i "$HOME/.ssh/ec2_deploy_key" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "$EC2_USER@$EC2_HOST" "bash -s -- '$GITHUB_SHA'" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/capstone
+          test -f .env
+          docker load -i capstone-image.tar.gz
+          APP_IMAGE="capstone:$1" docker compose up -d --no-build
+          rm -f capstone-image.tar.gz
+
+          for attempt in $(seq 1 60); do
+            all_healthy=true
+            for service in backend auth frontend; do
+              container_id=$(docker compose ps -q "$service")
+              if [ -z "$container_id" ]; then
+                all_healthy=false
+                continue
+              fi
+              health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id")
+              if [ "$health" = "unhealthy" ]; then
+                docker compose logs --tail=100 "$service"
+                exit 1
+              fi
+              if [ "$health" != "healthy" ]; then
+                all_healthy=false
+              fi
+            done
+            if [ "$all_healthy" = true ]; then
+              docker compose ps
+              exit 0
+            fi
+            sleep 10
+          done
+
+          docker compose logs --tail=100
+          exit 1
+          REMOTE

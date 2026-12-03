@@ -1,42 +1,14 @@
 services:
-  mongo:
-    image: mongo:7
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:27017:27017"
-    volumes:
-      - mongo_data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  qdrant:
-    image: qdrant/qdrant:latest
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6333:6333"
-    volumes:
-      - qdrant_data:/qdrant/storage
-
   backend:
+    image: ${APP_IMAGE:-capstone:local}
     build: .
     restart: unless-stopped
     env_file: .env
-    environment:
-      MONGODB_URI: mongodb://mongo:27017
-      QDRANT_URL: http://qdrant:6333
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "8000:8000"
     volumes:
       - huggingface_cache:/home/app/.cache/huggingface
-    depends_on:
-      mongo:
-        condition: service_healthy
-      qdrant:
-        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=2)"]
       interval: 30s
@@ -45,17 +17,13 @@ services:
       start_period: 60s
 
   auth:
+    image: ${APP_IMAGE:-capstone:local}
     build: .
     restart: unless-stopped
     env_file: .env
-    environment:
-      MONGODB_URI: mongodb://mongo:27017
     command: ["uvicorn", "auth:app", "--host", "0.0.0.0", "--port", "8001"]
     ports:
       - "8001:8001"
-    depends_on:
-      mongo:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/openapi.json', timeout=2)"]
       interval: 30s
@@ -64,6 +32,7 @@ services:
       start_period: 10s
 
   frontend:
+    image: ${APP_IMAGE:-capstone:local}
     build: .
     restart: unless-stopped
     env_file: .env
@@ -78,8 +47,12 @@ services:
         condition: service_healthy
       auth:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
 volumes:
-  mongo_data:
-  qdrant_data:
   huggingface_cache:
