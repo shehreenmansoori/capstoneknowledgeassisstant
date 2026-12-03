@@ -1,107 +1,101 @@
-# Capstone Knowledge Assistant
+# Project Setup and Execution Guide
 
-## Run the full stack with Docker
+## Prerequisites
 
-1. If you do not already have a `.env`, copy `.env.example` to `.env`. Set
-   `GROQ_API_KEY`, a private `SECRET_KEY`, and `MONGODB_URI` to your MongoDB
-   Atlas connection string. Set `QDRANT_URL` and `QDRANT_API_KEY` to your
-   Qdrant Cloud cluster values. URL-encode special characters in the MongoDB
-   database user's password.
-2. From the project root, run:
+Make sure you have the following installed:
 
-   ```powershell
-   docker compose up --build
-   ```
+- Python
+- [uv](https://docs.astral.sh/uv/)
+- Streamlit
+- Required project dependencies
 
-3. Open <http://localhost:8501>. The APIs are available on ports 8000 and 8001.
+## 1. Install Dependencies
 
-MongoDB Atlas and Qdrant Cloud are external services configured through `.env`;
-Compose only runs the application. The downloaded Hugging Face embedding model
-is cached in a named volume. To stop the services, run `docker compose down`;
-this keeps the model cache.
-
-## Run the apps directly on your machine
-
-Configure `MONGODB_URI`, `QDRANT_URL`, and `QDRANT_API_KEY` in `.env` for Atlas
-and Qdrant Cloud. No local database containers are needed:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Edit .env and set the service credentials and URLs.
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-In separate terminals, with the virtual environment activated, run:
-
-```powershell
-python -m uvicorn main:app --host 0.0.0.0 --port 8000
-python -m uvicorn auth:app --host 0.0.0.0 --port 8001
-streamlit run app.py
-```
-
-The local UI defaults to the API ports above. Set `CHAT_API_URL` and
-`AUTH_API_URL` to override those addresses. Do not commit `.env`; it contains
-local secrets and is excluded from Docker build context. The production image
-installs only `requirements-docker.txt`; the larger `requirements.txt` remains
-available for local development and tests.
-
-## Deploy to AWS EC2 with GitHub Actions
-
-The workflow in `.github/workflows/deploy-ec2.yml` builds the image and runs
-the auth tests for pull requests to `main`. A push to `main` (or a manual run
-on `main`) also transfers the image over SSH and updates the Compose services.
-It uses no AWS access keys or container registry credentials.
-
-### Prepare the EC2 instance
-
-- Use an x86_64 Linux instance with Docker Engine and the Docker Compose plugin
-  installed. The SSH user must be able to run Docker and write to
-  `/opt/capstone`.
-- Create `/opt/capstone/.env` on the instance with the app's secrets, including
-  `GROQ_API_KEY`, a private `SECRET_KEY`, the Atlas `MONGODB_URI`, and the
-  Qdrant Cloud URL and API key. Do not put `.env` in the repository.
-- Allow inbound port 8501 in the EC2 security group for the UI. Allow SSH (port
-  22) only from a trusted runner/network; do not expose MongoDB or Qdrant.
-
-For example, after Docker is installed, prepare the deployment directory as
-the SSH user:
+Navigate to the project directory and install the dependencies:
 
 ```bash
-sudo mkdir -p /opt/capstone
-sudo chown "$USER:$USER" /opt/capstone
-sudo usermod -aG docker "$USER"
+uv sync
 ```
 
-Log out and back in after adding the user to the `docker` group. Put the
-environment file at `/opt/capstone/.env`. Allow the EC2 instance's outbound IP
-in Atlas Network Access, and use an Atlas database user with only the required
-database permissions. Set the Qdrant Cloud cluster URL and API key in the same
-environment file; if the cluster uses IP restrictions, allow the EC2 instance's
-outbound IP there as well.
+## 2. Run the Authentication Server
 
-Get the EC2 SSH host-key fingerprint from an authenticated EC2 shell or console:
+First, start the authentication server by running `auth.py`.
 
 ```bash
-sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+uv run uvicorn auth:app --reload --port 8000
 ```
 
-Save the `SHA256:...` fingerprint for the GitHub repository variable below.
-This is the server's public identity, not a secret.
+The authentication server will run on:
 
-### Configure GitHub secrets
+`http://localhost:8000`
 
-In the repository's **Settings → Secrets and variables → Actions**, add:
+**Note:** Keep this terminal running while starting the main application.
 
-- `EC2_HOST`: the instance's public DNS name or IP.
-- `EC2_USER`: the SSH user configured above.
-- `EC2_SSH_KEY`: the matching private SSH key.
+## 3. Run the Main FastAPI Application
 
-Under **Variables**, add `EC2_HOST_KEY_SHA256` with the verified fingerprint
-from the previous step. The workflow scans the host key during deployment and
-checks it against this variable; no known-hosts secret is needed.
+Open a new terminal in the project directory and start the main application.
 
-GitHub-hosted runner IP ranges change. For SSH access, use a self-hosted runner
-with network access to the instance or restrict the security-group rule to an
-appropriate trusted network.
+```bash
+uv run uvicorn main:app --reload --port 8001
+```
+
+The main API will run on:
+
+`http://localhost:8001`
+
+**Important:**
+- The authentication server uses port `8000`.
+- The main application must use a different port, such as `8001`, `8002`, or another available port.
+- Do not use the same port for both servers.
+
+## 4. Run Test Cases
+
+To execute individual test files, use the following commands:
+
+**Run main application tests:**
+
+```bash
+uv run pytest test_main.py -v
+```
+
+**Run authentication tests:**
+
+```bash
+uv run pytest test_auth.py -v
+```
+
+To run all test cases:
+
+```bash
+uv run pytest -v
+```
+
+The `-v` flag enables verbose output, displaying individual test results.
+
+## 5. Run the Streamlit UI
+
+Once the backend services are running, open another terminal and execute:
+
+```bash
+uv run streamlit run app.py
+```
+
+The Streamlit interface will open in your browser, usually at:
+
+`http://localhost:8501`
+
+## Execution Order
+
+Follow this order when starting the complete project:
+
+1. **Authentication Server:** Run `auth.py` on port `8000`.
+2. **Main API:** Run `main.py` on port `8001` (or another available port).
+3. **Testing:** Execute `test_main.py` and `test_auth.py` using pytest.
+4. **Frontend:** Start the Streamlit UI using `app.py`.
+
+## Troubleshooting
+
+- **Port already in use:** Choose another available port for the main API.
+- **Module not found:** Run `uv sync` to install project dependencies.
+- **Authentication errors:** Ensure the authentication server is running before accessing the main application.
+- **Test failures:** Check the error messages and verify that the required backend services and environment variables are configured correctly.
