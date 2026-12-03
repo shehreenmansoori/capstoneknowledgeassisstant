@@ -9,12 +9,12 @@ from datetime import datetime
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_community.tools import DuckDuckGoSearchResults
 
-from chunking import process_pdf
-from auth import get_current_user, UserDB
-from schemas import SessionResponse, AskRequest,AskResponse, Source
-from embedding import store_documents,store_web_documents
-from mongo_db import metadata_collection
-from retreiver import get_pdf_retreiver, get_web_retreiver
+from rag.chunking import process_pdf
+from core.auth import get_current_user, UserDB
+from rag.schemas import SessionResponse, AskRequest,AskResponse, Source
+from rag.embedding import store_documents,store_web_documents
+from rag.mongo_db import metadata_collection
+from rag.retreiver import get_pdf_retreiver, get_web_retreiver
 
 logging.basicConfig(
     level=logging.INFO,
