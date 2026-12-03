@@ -6,6 +6,8 @@ pymongo
 motor
 
 qdrant-client
+langchain-huggingface
+sentence-transformers
 
 mistralai
 
@@ -36,6 +38,7 @@ duckduckgo-search
 
 python-multipart
 python-jose[cryptography]
+PyJWT
 passlib[bcrypt]
 httpx
 streamlit
@@ -70,7 +73,6 @@ typing-inspection==0.4.2
 typing_extensions==4.15.0
 uvicorn==0.40.0
 pymongo
-dotenv
 requests
 langchain-core
 pytest

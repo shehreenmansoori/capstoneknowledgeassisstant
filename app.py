@@ -1,9 +1,11 @@
 
+import os
+
 import streamlit as st
 import requests
 
-CHAT_API_URL = "http://localhost:8000"
-AUTH_API_URL = "http://localhost:8001"
+CHAT_API_URL = os.getenv("CHAT_API_URL", "http://localhost:8000")
+AUTH_API_URL = os.getenv("AUTH_API_URL", "http://localhost:8001")
 
 # ==========================================================
 # PAGE CONFIG
