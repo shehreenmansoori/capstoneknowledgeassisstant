@@ -1,9 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 from core.main import app
+from core.auth import get_current_user
 
 @pytest.fixture
 def client():
+    app.dependency_overrides[get_current_user] = lambda: None
     return TestClient(app)
 
 def test_ask_question_valid(client):
