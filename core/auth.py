@@ -94,11 +94,6 @@ async def get_current_user(token:str = Depends(oauth2_scheme)): #Getting the cur
         raise credential_exception
     return user
 
-# async def get_current_active_user(current_user:UserDB=Depends(get_current_user)): #Checking if the user is active
-#     if current_user.disabled:
-#         raise HTTPException(status_code=400,detail="Inactive user")
-#     return current_user
-
 #====================================================================================
 
 @app.post("/register")
